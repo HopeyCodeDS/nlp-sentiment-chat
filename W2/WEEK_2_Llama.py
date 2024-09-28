@@ -8,7 +8,7 @@ llama = LlamaAPI("LA-3112e0ebaca74e73a5a93d7f72039827118088e94de94c99a574355b419
 def construct_request(prompt):
     # Construct the request payload without any function call or functions
     api_request_json = {
-        "model": "llama3.1-8b",  # Ensure the model name matches your available model
+        "model": "llama3.1-70b",  # Ensure the model name matches your available model
         "messages": [
             {"role": "user", "content": prompt},
         ],
