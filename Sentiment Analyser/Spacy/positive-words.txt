@@ -2004,4 +2004,8 @@ zeal
 zenith
 zest
 zippy
-buy
+fit
+ok
+okay
+on-par
+must-have
