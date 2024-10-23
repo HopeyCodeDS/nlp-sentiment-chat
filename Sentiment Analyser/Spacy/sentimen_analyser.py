@@ -40,6 +40,8 @@ def analyze_sentiment(text):
     matcher.add("NEGATIVE_EMOTICONS", negative_patterns)
 
     # Process the original text with spaCy without �
+
+
     doc = remove_replacement_char_from_doc(text)
 
 
@@ -99,15 +101,12 @@ def analyze_sentiment(text):
 
     # Function to find aspects (nouns) and associated sentiment words
     def get_aspect_sentiments(doc, filtered_tokens, tokens_negation, positive_words, negative_words):
-
-        print(tokens_negation)
-
         positive_score = 0
         negative_score = 0
         aspect_sentiments = []
         negation_map = {text: negated for text, negated in tokens_negation}
 
-        # Add emoticon sentiment score calculation
+        # Add emoticon sentiment score calculation (if applicable)
         matches = matcher(doc)
         for match_id, start, end in matches:
             if match_id == nlp.vocab["POSITIVE_EMOTICONS"]:
@@ -132,70 +131,89 @@ def analyze_sentiment(text):
                     else:
                         negative_score += 1
 
+                    # Handle adjectives linked to nouns via prepositions (e.g., "Great for small kitchens")
+                        # Handle adjectives linked to nouns
                     if token.pos_ == 'ADJ':
-                        # Find the associated aspect (nouns) with adjective handling
+                            # Check for prepositions like 'for'
+                            for child in token.children:
+                                if child.dep_ == 'prep' and child.pos_ == 'ADP':
+                                    # Find the noun following the preposition (e.g., "Great for small kitchens")
+                                    for prep_obj in child.children:
+                                        if prep_obj.pos_ == 'NOUN':
+                                            aspect = prep_obj.text
 
-                        # Find the associated aspect (noun) with adjective handling
-                        if token.head.pos_ == 'NOUN':  # Look for a direct noun-adjective relation
-                            aspect = token.head.text
+                                            # Check for compounds (e.g., "small kitchens")
+                                            compounds = [comp.text for comp in prep_obj.children if
+                                                         comp.dep_ == 'compound']
+                                            if compounds:
+                                                aspect = ' '.join(
+                                                    compounds + [aspect])  # Combine compounds with the main noun
 
-                            # Check if the noun has any compound modifiers
-                            compounds = [comp.text for comp in token.head.children if comp.dep_ == 'compound']
-                            if compounds:
-                                aspect = ' '.join(compounds + [aspect])  # Join compound modifiers with the noun
+                                            # Add the aspect and its sentiment
+                                            aspect_sentiments.append((aspect, is_positive))
+                                            break
+                                    continue  # Skip further checks if we've already found an aspect
 
-                            # Add the aspect and its sentiment
-                            aspect_sentiments.append((aspect, is_positive))
-                        elif token.head.pos_ == 'AUX':
-                            # Look for a noun connected to the verb
-                            for child in token.head.children:
-                                if child.dep_ in {'nsubj', 'dobj', 'attr'} and child.pos_ == 'NOUN':
-                                    aspect = child.text
-
-                                    # Check if the noun has any compound modifiers
-                                    compounds = [comp.text for comp in child.children if comp.dep_ == 'compound']
-                                    if compounds:
-                                        aspect = ' '.join(compounds + [aspect])
-
-                                    aspect_sentiments.append((aspect, is_positive))
-
-
-                    # Find the associated aspect (nouns) with compound handling
-                    else:
-                        for child in token.head.children:
-                            if child.dep_ in {'nsubj', 'dobj', 'attr'} and child.pos_ == 'NOUN':
-                                # Start with the base noun (aspect)
-                                aspect = child.text
+                            # Handle direct noun-adjective relation
+                            if token.head.pos_ == 'NOUN':
+                                aspect = token.head.text
 
                                 # Check if the noun has any compound modifiers
-                                compounds = [comp.text for comp in child.children if comp.dep_ == 'compound']
+                                compounds = [comp.text for comp in token.head.children if comp.dep_ == 'compound']
                                 if compounds:
-                                    aspect = ' '.join(compounds + [aspect])  # Combine compounds with the main noun
+                                    aspect = ' '.join(compounds + [aspect])  # Join compound modifiers with the noun
 
-                                # Append aspect and positivity as boolean
+                                # Add the aspect and its sentiment
                                 aspect_sentiments.append((aspect, is_positive))
 
-                # here we check for the use of "too" => negative sentiment
-                else:
-                    if token.pos_ == 'ADJ':
+                            elif token.head.pos_ == 'AUX':  # Look for auxiliary verb
+                                # Look for a noun connected to the verb
+                                for child in token.head.children:
+                                    if child.dep_ in {'nsubj', 'dobj', 'attr'} and child.pos_ == 'NOUN':
+                                        aspect = child.text
 
-                        if "too" in [t.text.lower() for t in token.children]:
-                            if not negation_map.get(token.text):
-                                negative_score += 1  # Treat "too" with adjectives negatively
-                            else:
-                                positive_score += 1  # Treat "too" with adjectives positively
-                            # Find the associated aspect (nouns) with adjective handling
-                            for child in token.head.children:
-                                if child.dep_ in {'nsubj', 'dobj', 'attr'} and child.pos_ == 'NOUN':
-                                    # Start with the base noun (aspect)
-                                    aspect = child.text
+                                        # Check if the noun has any compound modifiers
+                                        compounds = [comp.text for comp in child.children if comp.dep_ == 'compound']
+                                        if compounds:
+                                            aspect = ' '.join(compounds + [aspect])
 
-                                    # Check if the noun has any compound modifiers
-                                    compounds = [comp.text for comp in child.children if comp.dep_ == 'compound']
-                                    if compounds:
-                                        aspect = ' '.join(compounds + [aspect])  # Combine compounds with the main noun
+                                        aspect_sentiments.append((aspect, is_positive))
 
-                                    aspect_sentiments.append((aspect, not negation_map.get(token.text)))
+                    elif token.pos_ == 'VERB':
+                        # Look for direct objects (dobj) associated with the verb
+                        direct_objects = [w for w in token.children if w.dep_ == 'dobj' and w.pos_ == 'NOUN']
+                        for dobj in direct_objects:
+                            # Start with the base noun (direct object)
+                            aspect = dobj.text
+
+                            # Check for compounds (e.g., "wheel spinning thing")
+                            compounds = [comp.text for comp in dobj.children if comp.dep_ == 'compound']
+
+
+
+                            # Combine compound nouns and adjectives with the aspect
+                            if compounds:
+                                aspect = ' '.join(compounds + [aspect]) # Combine into a single aspect string
+
+                            aspect_sentiments.append((aspect, is_positive))  # Append the noun direct object and its sentiment
+
+
+                # Handle "too" used with adjectives => negative sentiment
+                    else:
+                        if token.pos_ == 'ADJ':
+                            if "too" in [t.text.lower() for t in token.children]:
+                                if not negation_map.get(token.text):
+                                    negative_score += 1  # Treat "too" with adjectives negatively
+                                else:
+                                    positive_score += 1  # Treat "too" with adjectives positively
+                                # Find associated aspect (nouns)
+                                for child in token.head.children:
+                                    if child.dep_ in {'nsubj', 'dobj', 'attr'} and child.pos_ == 'NOUN':
+                                        aspect = child.text
+                                        compounds = [comp.text for comp in child.children if comp.dep_ == 'compound']
+                                        if compounds:
+                                            aspect = ' '.join(compounds + [aspect])
+                                        aspect_sentiments.append((aspect, not negation_map.get(token.text)))
 
         return aspect_sentiments, positive_score, negative_score
 
@@ -206,29 +224,30 @@ def analyze_sentiment(text):
     return aspect_sentiments
 
 
-
-df = pd.read_csv('../SentimentAssignmentReviewCorpus.csv')
-# Analyze reviews from index 10 to 19
-for i in range(0, 10):  # This will get the next 10 reviews
-    text = df['reviewBody'][i]
-    print("____________")
-
-    print(text)
-
-    # Analyzing sentiment for the current review
-# text = "Excellent quality. Easily on-par with much more expensive batery life, and in some cases much better. This is my second W&W strap and it won’t be my last."
-    aspect_sentiments = analyze_sentiment(text)
-
-        # Print results
-    print("Aspect : isPositive", aspect_sentiments[0])  # Print aspects with their positivity
-    print("Positive Score:", aspect_sentiments[1])  # Print the positive score
-    print("Negative Score:", aspect_sentiments[2])  # Print the negative score
-
-#
-# text = "Smells� so good amd hair is shiny"
-# aspect_sentiments = analyze_sentiment(text)
 # #
-# # Print results
-# print("Aspect : isPositive", aspect_sentiments[0])  # Print aspects with their positivity
-# print("Positive Score:", aspect_sentiments[1])  # Print the positive score
-# print("Negative Score:", aspect_sentiments[2])  # Print the negative score
+# df = pd.read_csv('../SentimentAssignmentReviewCorpus.csv')
+# # Analyze reviews from index 10 to 19
+# for i in range(50, 60):  # This will get the next 10 reviews
+#     text = df['reviewBody'][i]
+#     if isinstance(text, str) and text.strip():
+#         print("____________")
+#
+#         print(text)
+#
+#         # Analyzing sentiment for the current review
+#     # text = "Excellent quality. Easily on-par with much more expensive batery life, and in some cases much better. This is my second W&W strap and it won’t be my last."
+#         aspect_sentiments = analyze_sentiment(text)
+#
+#             # Print results
+#         print("Aspect : isPositive", aspect_sentiments[0])  # Print aspects with their positivity
+#         print("Positive Score:", aspect_sentiments[1])  # Print the positive score
+#         print("Negative Score:", aspect_sentiments[2])  # Print the negative score
+#
+
+text = "It is perfect for small kitchens"
+aspect_sentiments = analyze_sentiment(text)
+#
+# Print results
+print("Aspect : isPositive", aspect_sentiments[0])  # Print aspects with their positivity
+print("Positive Score:", aspect_sentiments[1])  # Print the positive score
+print("Negative Score:", aspect_sentiments[2])  # Print the negative score
